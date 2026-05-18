@@ -78,8 +78,14 @@ def _tier_points(tier: str) -> int:
     return TIER_CONFIG[tier][3]
 
 
-def _normalize_0_100(series: pd.Series) -> pd.Series:
-    """Min-max normalize a Series to [0, 100]. Returns 50 if constant."""
+def _normalize_0_100(series: pd.Series, cap_pct: float = None) -> pd.Series:
+    """Min-max normalize a Series to [0, 100].
+    If cap_pct is set, winsorises at that percentile before normalising
+    to handle outliers (e.g. Task Time has max 759 min vs p95 of 66.9 min).
+    Returns 50 if constant."""
+    if cap_pct is not None:
+        cap = series.quantile(cap_pct)
+        series = series.clip(upper=cap)
     mn, mx = series.min(), series.max()
     if mx == mn:
         return pd.Series(50.0, index=series.index)
@@ -295,7 +301,10 @@ class QualityModel:
         for col, (direction, weight) in QUALITY_WEIGHTS.items():
             if col not in df.columns:
                 continue
-            normed = _normalize_0_100(df[col])
+            # Task Time has extreme outliers (max 759 min vs p95 of 66.9 min)
+            # Winsorise at 95th percentile before normalising
+            cap = 0.95 if col == "Task Time" else None
+            normed = _normalize_0_100(df[col], cap_pct=cap)
             if direction == +1:
                 score += weight * normed
             else:

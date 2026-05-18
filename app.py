@@ -421,8 +421,8 @@ Points:   22.5 + 15 + 15 + 18.75 + 18.75 + 22.5  +  25 (consistency bonus)
     st.plotly_chart(_fig_defaults(fig3), use_container_width=True)
 
     st.markdown(
-        '<div class="callout-ok">✅  <b>CPT impact averages ₹0.0143 per task</b> — just 1.6% of the '
-        '₹0.90 ceiling. This creates significant headroom to scale point values upward (up to ~63×) '
+        '<div class="callout-ok">✅  <b>CPT impact averages ₹0.026 per task</b> — just 2.9% of the '
+        '₹0.90 ceiling. This creates significant headroom to scale point values upward (up to ~34×) '
         'if behavioural data shows the incentive needs more pull.</div>',
         unsafe_allow_html=True,
     )
@@ -520,7 +520,9 @@ Quality Score =
   + 0.05 × (100 − norm(Interaction Rate))     # ↓ bad
 
 # Step 3: Flag for retraining
-Bucket = "Retraining"   if Quality Score < 90.5   (bottom 20th percentile)
+# Task Time is winsorised at 95th percentile (66.9 min) before normalising
+# to remove the effect of extreme outliers (max observed: 759 min)
+Bucket = "Retraining"   if Quality Score < 84.2   (bottom 20th percentile)
        = "Good Standing" otherwise
     """, language="python")
 
@@ -529,9 +531,11 @@ Bucket = "Retraining"   if Quality Score < 90.5   (bottom 20th percentile)
     st.subheader("3. Threshold — Bottom 20th Percentile")
 
     st.markdown(
-        "The **20th percentile (score < 90.5)** is used as the retraining threshold. "
+        f"The **20th percentile (score < {kpi2['threshold']})** is used as the retraining threshold. "
         "This flags **711 partners** — aggressive enough to catch real underperformers, "
-        "not so wide it overwhelms the retraining team."
+        "not so wide it overwhelms the retraining team. "
+        "Note: Task Time is winsorised at its 95th percentile (66.9 min) before normalising "
+        "to prevent the extreme outlier (759 min) from distorting all partner scores."
     )
 
     # Score distribution
@@ -543,22 +547,31 @@ Bucket = "Retraining"   if Quality Score < 90.5   (bottom 20th percentile)
         color="Count",
         color_continuous_scale=["#e8663d", "#27ae60"],
     )
-    # Add vertical threshold line using annotation
+    # Add vertical threshold line — position calculated from histogram bins
+    threshold_val = kpi2["threshold"]
+    # Find which bin the threshold falls in
+    threshold_bin = 0
+    for idx, row in dist.iterrows():
+        if row["RangeStart"] <= threshold_val <= row["RangeEnd"]:
+            threshold_bin = idx
+            break
     fig_d.add_vline(
-        x=3.3,  # approximate position of 90.5 on the axis
+        x=threshold_bin,
         line_dash="dash", line_color="red",
     )
     fig_d.add_annotation(
-        x=3.3, y=dist["Count"].max() * 0.9,
-        text="Threshold 90.5", showarrow=False,
+        x=threshold_bin, y=dist["Count"].max() * 0.9,
+        text=f"Threshold {threshold_val}", showarrow=False,
         font=dict(color="red", size=11),
     )
     st.plotly_chart(_fig_defaults(fig_d), use_container_width=True)
 
     st.markdown(
         '<div class="callout-info">ℹ️  The score distribution is <b>left-skewed</b> — '
-        'most partners cluster between 90–100, indicating a generally healthy fleet. '
-        'The retraining bucket captures the meaningful tail of underperformers.</div>',
+        'most partners cluster between 85–95, indicating a generally healthy fleet. '
+        'The retraining bucket captures the meaningful tail of underperformers. '
+        'Task Time outliers (max 759 min) are winsorised at the 95th percentile (66.9 min) '
+        'before scoring to prevent one extreme value from distorting all partner scores.</div>',
         unsafe_allow_html=True,
     )
 
