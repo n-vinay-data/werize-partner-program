@@ -133,20 +133,27 @@ class BenefitProgram:
         df["DayMult"]     = df["DayOfWeek"].map(DAY_MULTIPLIER)
         df["DailyPoints"] = df["BasePoints"] * df["DayMult"]
 
-        # Weekly consistency bonus (merge back)
+        # Weekly consistency bonus — apportioned across days so cross-month weeks
+        # are correctly split between months (matches GSheet logic)
         weekly = (
-            df.groupby(["Partner ID", "Year", "Week"])["Date"]
-            .nunique()
-            .reset_index(name="ActiveDays")
+            df.groupby(["Partner ID", "Year", "Week"])
+            .agg(ActiveDays=("Date", "nunique"))
+            .reset_index()
         )
         weekly["ConsistencyBonus"] = weekly["ActiveDays"].apply(
             lambda d: CONSISTENCY_BONUS.get(min(d, 7), 0) if d >= 5 else 0
         )
+        self._weekly = weekly
+
+        # Merge back to daily and apportion bonus per row
         df = df.merge(
-            weekly[["Partner ID", "Year", "Week", "ConsistencyBonus"]],
-            on=["Partner ID", "Year", "Week"],
-            how="left",
+            weekly[["Partner ID", "Year", "Week", "ActiveDays", "ConsistencyBonus"]],
+            on=["Partner ID", "Year", "Week"], how="left"
         )
+        # Apportioned = bonus / active days → sums correctly within any month window
+        df["ConsBonusApportioned"] = df["ConsistencyBonus"] / df["ActiveDays"]
+        df["TotalPoints"]          = df["DailyPoints"] + df["ConsBonusApportioned"]
+        df["TotalAmount"]          = df["TotalPoints"] * POINT_VALUE_RS
 
         return df
 
@@ -154,19 +161,16 @@ class BenefitProgram:
 
     def monthly_budget_summary(self) -> pd.DataFrame:
         """CPT budget table for all 4 months."""
-        # Per-partner per-month totals
         pm = (
             self.df.groupby(["Partner ID", "Month", "MonthLabel"])
             .agg(
-                DailyPts=("DailyPoints", "sum"),
-                ConsPts=("ConsistencyBonus", "sum"),
+                TotalAmount=("TotalAmount", "sum"),
                 TotalTasks=("Tasks", "sum"),
                 DaysActive=("Date", "nunique"),
             )
             .reset_index()
         )
-        pm["TotalPoints"]   = pm["DailyPts"] + pm["ConsPts"]
-        pm["IncentiveRs"]   = pm["TotalPoints"] * POINT_VALUE_RS
+        pm["IncentiveRs"] = pm["TotalAmount"]
 
         # Aggregate per month
         month_tasks = self.df.groupby("Month")["Tasks"].sum()
@@ -226,17 +230,16 @@ class BenefitProgram:
         pm = (
             self.df.groupby("Partner ID")
             .agg(
-                AvgDailyHours=("Supply Hours","mean"),
-                TotalTasks=("Tasks","sum"),
-                DaysActive=("Date","nunique"),
-                TotalPoints=("DailyPoints","sum"),
+                AvgDailyHours=("Supply Hours", "mean"),
+                TotalTasks=("Tasks", "sum"),
+                DaysActive=("Date", "nunique"),
+                TotalPoints=("TotalPoints", "sum"),
+                Payout_Rs=("TotalAmount", "sum"),
             )
             .reset_index()
         )
-        pm["ConsBonus"]   = pm["DaysActive"].apply(lambda d: 25 if d >= 24 else (15 if d >= 20 else 0))
-        pm["TotalPoints"] += pm["ConsBonus"]
-        pm["Payout_Rs"]   = (pm["TotalPoints"] * POINT_VALUE_RS).round(2)
-        pm["AvgTier"]     = pm["AvgDailyHours"].apply(_assign_tier)
+        pm["Payout_Rs"] = pm["Payout_Rs"].round(2)
+        pm["AvgTier"]   = pm["AvgDailyHours"].apply(_assign_tier)
         return pm.nlargest(n, "TotalPoints")[
             ["Partner ID","AvgDailyHours","TotalTasks","DaysActive","TotalPoints","Payout_Rs","AvgTier"]
         ].reset_index(drop=True)

@@ -421,8 +421,8 @@ Points:   22.5 + 15 + 15 + 18.75 + 18.75 + 22.5  +  25 (consistency bonus)
     st.plotly_chart(_fig_defaults(fig3), use_container_width=True)
 
     st.markdown(
-        '<div class="callout-ok">✅  <b>CPT impact averages ₹0.026 per task</b> — just 2.9% of the '
-        '₹0.90 ceiling. This creates significant headroom to scale point values upward (up to ~34×) '
+        '<div class="callout-ok">✅  <b>CPT impact averages ₹0.0143 per task</b> — just 1.6% of the '
+        '₹0.90 ceiling. This creates significant headroom to scale point values upward (up to ~63×) '
         'if behavioural data shows the incentive needs more pull.</div>',
         unsafe_allow_html=True,
     )
